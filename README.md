@@ -88,6 +88,12 @@ Add a `tests/` directory containing a normal TrussC console project whose
 | `cache_key_suffix` | `v1` | Bust the trusscli cache |
 | `setup_script` | `""` | Bash run before the build, for addons needing an external SDK (see below) |
 
+The workflow supports the current TrussC `main` layout and older tags from
+`v0.8.0`: it uses unattended-build flags when available and a compatibility
+fallback for older scripts. Binary discovery and caching cover both
+`tools/trusscli/bin/` and the legacy `tools/bin/` layout. macOS uses
+`macos-latest`, matching TrussC's own CI.
+
 ### External SDKs (`setup_script`)
 
 Hardware addons (depth cameras, capture devices, …) often need a vendor SDK that

@@ -89,7 +89,7 @@ jobs:
           include='[]'
           for plat in macos windows linux; do
             case "$plat" in
-              macos)   runner="macos-15";      toks="macos osx";;
+              macos)   runner="macos-latest";      toks="macos osx";;
               windows) runner="windows-latest"; toks="windows win";;
               linux)   runner="ubuntu-latest";  toks="linux";;
             esac
@@ -268,23 +268,28 @@ jobs:
         with:
           path: |
             TrussC/core/build-${{ matrix.platform }}
+            TrussC/tools/trusscli/build
+            TrussC/tools/trusscli/bin
             TrussC/tools/build
             TrussC/tools/bin
             TrussC/tools/trusscli.app
-          key: trusscli-${{ matrix.platform }}-${{ inputs.cache_key_suffix }}-${{ inputs.trussc_ref }}-${{ hashFiles('TrussC/tools/**', 'TrussC/core/**', 'TrussC/CMakeLists.txt') }}
+          key: trusscli-v2-${{ matrix.platform }}-${{ inputs.cache_key_suffix }}-${{ inputs.trussc_ref }}-${{ hashFiles('TrussC/tools/**', 'TrussC/core/**', 'TrussC/CMakeLists.txt') }}
           restore-keys: |
-            trusscli-${{ matrix.platform }}-${{ inputs.cache_key_suffix }}-${{ inputs.trussc_ref }}-
+            trusscli-v2-${{ matrix.platform }}-${{ inputs.cache_key_suffix }}-${{ inputs.trussc_ref }}-
 
       - name: Check cached trusscli
         id: trusscli-check
         shell: bash
         run: |
           if [ "${{ matrix.platform }}" = "macos" ]; then
-            trusscli="$GITHUB_WORKSPACE/TrussC/tools/trusscli.app/Contents/MacOS/trusscli"
+            trusscli="$GITHUB_WORKSPACE/TrussC/tools/trusscli/bin/TrussC Hub.app/Contents/MacOS/TrussC Hub"
+            [ -f "$trusscli" ] || trusscli="$GITHUB_WORKSPACE/TrussC/tools/trusscli.app/Contents/MacOS/trusscli"
           elif [ "${{ matrix.platform }}" = "windows" ]; then
-            trusscli="$GITHUB_WORKSPACE/TrussC/tools/bin/trusscli.exe"
+            trusscli="$GITHUB_WORKSPACE/TrussC/tools/trusscli/bin/trusscli.exe"
+            [ -f "$trusscli" ] || trusscli="$GITHUB_WORKSPACE/TrussC/tools/bin/trusscli.exe"
           else
-            trusscli="$GITHUB_WORKSPACE/TrussC/tools/bin/trusscli"
+            trusscli="$GITHUB_WORKSPACE/TrussC/tools/trusscli/bin/trusscli"
+            [ -f "$trusscli" ] || trusscli="$GITHUB_WORKSPACE/TrussC/tools/bin/trusscli"
           fi
           if [ -f "$trusscli" ]; then
             [ "${{ matrix.platform }}" != "windows" ] && chmod +x "$trusscli"
@@ -295,38 +300,63 @@ jobs:
 
       - name: Build trusscli (macOS)
         if: matrix.platform == 'macos' && steps.trusscli-check.outputs.exists != 'true'
+        shell: bash
         run: |
           cd TrussC
-          sed -i '' 's/read -r -p/#read -r -p/g' tools/build_mac.command
-          sed -i '' 's/open /#open /g' tools/build_mac.command
-          ./tools/build_mac.command
+          if grep -q -- --no-launch tools/build_mac.command; then
+            ./tools/build_mac.command --non-interactive --no-launch
+          else
+            # Older tags have no unattended-build flags.
+            sed -i '' 's/read -r -p/#read -r -p/g' tools/build_mac.command
+            sed -i '' 's/^open /#open /' tools/build_mac.command
+            ./tools/build_mac.command < /dev/null
+          fi
 
       - name: Build trusscli (Windows)
         if: matrix.platform == 'windows' && steps.trusscli-check.outputs.exists != 'true'
+        shell: cmd
+        env:
+          TC_NO_LAUNCH: '1'
         run: |
           cd TrussC
-          ./tools/build_win.bat
+          call tools\build_win.bat < NUL
 
       - name: Build trusscli (Linux)
         if: matrix.platform == 'linux' && steps.trusscli-check.outputs.exists != 'true'
+        shell: bash
         run: |
           cd TrussC
           chmod +x tools/build_linux.sh
-          sed -i 's/read -r -p/#read -r -p/g' tools/build_linux.sh
-          sed -i 's|"$SCRIPT_DIR/trusscli"|#&|g' tools/build_linux.sh
-          ./tools/build_linux.sh
+          if grep -q -- --no-launch tools/build_linux.sh; then
+            # Dependencies were installed by the preceding Linux steps.
+            ./tools/build_linux.sh --no-deps --non-interactive --no-launch
+          else
+            # Only patch the standalone launch command in older tags.
+            sed -i 's/read -r -p/#read -r -p/g' tools/build_linux.sh
+            sed -i 's|^"$SCRIPT_DIR/trusscli"$|#&|' tools/build_linux.sh
+            ./tools/build_linux.sh < /dev/null
+          fi
 
       - name: Resolve trusscli path
         shell: bash
         run: |
           if [ "${{ matrix.platform }}" = "macos" ]; then
-            t="$GITHUB_WORKSPACE/TrussC/tools/trusscli.app/Contents/MacOS/trusscli"
+            t="$GITHUB_WORKSPACE/TrussC/tools/trusscli/bin/TrussC Hub.app/Contents/MacOS/TrussC Hub"
+            [ -f "$t" ] || t="$GITHUB_WORKSPACE/TrussC/tools/trusscli.app/Contents/MacOS/trusscli"
           elif [ "${{ matrix.platform }}" = "windows" ]; then
-            t="$GITHUB_WORKSPACE/TrussC/tools/bin/trusscli.exe"
+            t="$GITHUB_WORKSPACE/TrussC/tools/trusscli/bin/trusscli.exe"
+            [ -f "$t" ] || t="$GITHUB_WORKSPACE/TrussC/tools/bin/trusscli.exe"
           else
-            t="$GITHUB_WORKSPACE/TrussC/tools/bin/trusscli"
+            t="$GITHUB_WORKSPACE/TrussC/tools/trusscli/bin/trusscli"
+            [ -f "$t" ] || t="$GITHUB_WORKSPACE/TrussC/tools/bin/trusscli"
           fi
-          [ "${{ matrix.platform }}" != "windows" ] && chmod +x "$t" || true
+          if [ ! -f "$t" ]; then
+            echo "::error::trusscli binary not found after build or cache restore: $t"
+            exit 1
+          fi
+          if [ "${{ matrix.platform }}" != "windows" ]; then
+            chmod +x "$t"
+          fi
           echo "TRUSSCLI=$t" >> "$GITHUB_ENV"
 
       # Optional, addon-provided SDK setup. Runs after trusscli is ready but
